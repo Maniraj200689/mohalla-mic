@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowUpRight, ShieldCheck } from "lucide-react";
 import { Card, StatusBadge } from "@/components/ui";
 import { LanguageSelector } from "@/components/layout/language-selector";
+import { ComplaintDashboard } from "@/components/complaints/ComplaintDashboard";
 
 export default function DashboardPage() {
   return <>
@@ -24,5 +25,6 @@ export default function DashboardPage() {
       <Card as="section" className="style-panel"><StatusBadge status="open" /><h3 style={{ marginTop: 16 }}>Neighbourhood reports</h3><p className="quiet-note">A shared view of what residents are noticing.</p></Card>
       <Card as="section" className="style-panel"><StatusBadge status="awaiting_verification" /><h3 style={{ marginTop: 16 }}>Follow through together</h3><p className="quiet-note">Check in when a reported issue is ready for a community update.</p></Card>
     </div>
+    <ComplaintDashboard />
   </>;
 }

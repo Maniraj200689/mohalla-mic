@@ -1,0 +1,49 @@
+.panel {
+  overflow: hidden;
+  border: 1px solid #e5e0d8;
+  border-radius: 18px;
+  background: #fffdfa;
+  color: #29251f;
+  box-shadow: 0 8px 26px rgb(40 32 20 / 7%);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 20px 14px;
+}
+
+.eyebrow { margin: 0 0 4px; color: #887e70; font-size: 10px; font-weight: 750; letter-spacing: .12em; }
+.title { margin: 0; font-size: 20px; font-weight: 700; }
+.count { flex: none; border-radius: 999px; background: #f1eee8; padding: 6px 10px; color: #62594e; font-size: 12px; }
+.hint { margin: 0; padding: 0 20px 14px; color: #71685d; font-size: 13px; }
+.loading, .message { display: grid; min-height: 150px; place-items: center; padding: 22px; color: #71685d; text-align: center; }
+.notice { padding: 10px 16px; background: #fff3d8; color: #684c12; font-size: 13px; }
+.canvas { height: 360px; background: #e9ece4; }
+.leafletMap { width: 100%; height: 100%; z-index: 0; }
+.pickerIcon { border: 0; background: transparent; }
+.pickerIcon span { display: block; width: 24px; height: 24px; border: 3px solid #fff; border-radius: 50% 50% 50% 0; background: #b94b38; box-shadow: 0 2px 7px #0005; transform: rotate(-45deg); }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; margin: 0; padding: 13px 18px; border-bottom: 1px solid #eee9e1; list-style: none; color: #62594e; font-size: 12px; }
+.legend li { display: flex; align-items: center; gap: 6px; }
+.dot { display: inline-block; width: 9px; height: 9px; flex: none; border-radius: 50%; background: #888; }
+.garbage { background: #dc6b3d; }
+.water { background: #3689bf; }
+.streetlight { background: #b37a20; }
+.reportList { max-height: 310px; overflow: auto; margin: 0; padding: 0; list-style: none; }
+.reportList li + li { border-top: 1px solid #f0ece5; }
+.reportButton { display: flex; width: 100%; align-items: center; gap: 10px; border: 0; background: transparent; padding: 12px 18px; color: inherit; text-align: left; cursor: pointer; }
+.reportButton:hover, .reportButton:focus-visible { background: #f7f4ee; }
+.reportText { display: grid; min-width: 0; flex: 1; gap: 3px; }
+.reportText strong { overflow: hidden; font-size: 13px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.reportText small { overflow: hidden; color: #877d70; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.reportMeta { max-width: 40%; color: #6d6459; font-size: 11px; text-align: right; }
+.coordinates { margin: 0; padding: 10px 18px 14px; color: #71685d; font-size: 12px; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 540px) {
+  .canvas { height: 300px; }
+  .header { padding-inline: 16px; }
+  .reportButton { padding-inline: 14px; }
+  .reportMeta { max-width: 35%; font-size: 10px; }
+}

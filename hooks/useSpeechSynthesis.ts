@@ -1,17 +1,42 @@
 import { useEffect, useRef, useState } from "react";
 
+const VOICE_LOAD_TIMEOUT_MS = 2000;
+
+function normalizeLocale(locale: string) {
+  return locale.toLowerCase().replaceAll("_", "-");
+}
+
 export function useSpeechSynthesis() {
   const active = useRef<SpeechSynthesisUtterance | null>(null);
+  const retry = useRef<((timedOut: boolean) => void) | null>(null);
+  const loadTimeout = useRef<number | undefined>(undefined);
   const [speaking, setSpeaking] = useState(false);
   const [error, setError] = useState("");
 
-  useEffect(() => () => {
-    if (!active.current) return;
-    active.current = null;
-    window.speechSynthesis.cancel();
+  useEffect(() => {
+    const engine = window.speechSynthesis;
+    if (!engine || typeof window.SpeechSynthesisUtterance !== "function") return;
+    const onVoicesChanged = () => retry.current?.(false);
+    engine.addEventListener("voiceschanged", onVoicesChanged);
+    engine.getVoices();
+    return () => {
+      engine.removeEventListener("voiceschanged", onVoicesChanged);
+      retry.current = null;
+      window.clearTimeout(loadTimeout.current);
+      if (active.current) {
+        active.current = null;
+        engine.cancel();
+      }
+    };
   }, []);
 
+  function clearVoiceWait() {
+    retry.current = null;
+    window.clearTimeout(loadTimeout.current);
+  }
+
   function stop() {
+    clearVoiceWait();
     if (active.current) {
       active.current = null;
       window.speechSynthesis.cancel();
@@ -27,14 +52,18 @@ export function useSpeechSynthesis() {
       setError("Read-back is unavailable. You can review the written summary.");
       return;
     }
-    try {
-      const language = locale.toLowerCase().split("-")[0];
+    const requestedLocale = normalizeLocale(locale);
+    const language = requestedLocale.split("-")[0];
+    function play(engine: SpeechSynthesis, timedOut: boolean) {
       const voices = engine.getVoices();
-      const voice = voices.find((item) => item.lang.toLowerCase() === locale.toLowerCase())
-        ?? voices.find((item) => item.lang.toLowerCase().split(/[-_]/)[0] === language);
+      if (voices.length === 0 && !timedOut) return false;
+      clearVoiceWait();
+      const voice = voices.find((item) => normalizeLocale(item.lang) === requestedLocale)
+        ?? voices.find((item) => normalizeLocale(item.lang).split("-")[0] === language);
       if (!voice) {
+        setSpeaking(false);
         setError("No voice is available for this language. You can review the written summary.");
-        return;
+        return true;
       }
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = voice.lang;
@@ -50,10 +79,23 @@ export function useSpeechSynthesis() {
       active.current = utterance;
       setSpeaking(true);
       engine.speak(utterance);
-    } catch {
-      stop();
-      setError("Read-back could not start. You can review the written summary.");
+      return true;
     }
+
+    function tryPlay(engine: SpeechSynthesis, timedOut: boolean) {
+      try {
+        return play(engine, timedOut);
+      } catch {
+        stop();
+        setError("Read-back could not start. You can review the written summary.");
+        return true;
+      }
+    }
+
+    if (tryPlay(engine, false)) return;
+    setSpeaking(true);
+    retry.current = (timedOut) => tryPlay(engine, timedOut);
+    loadTimeout.current = window.setTimeout(() => retry.current?.(true), VOICE_LOAD_TIMEOUT_MS);
   }
 
   return { speak, stop, speaking, error };

@@ -5,6 +5,8 @@ interface Recognition {
   interimResults: boolean;
   continuous: boolean;
   onstart: (() => void) | null;
+  onspeechstart: (() => void) | null;
+  onspeechend: (() => void) | null;
   onend: (() => void) | null;
   onerror: ((event: { error: string }) => void) | null;
   onresult: ((event: { results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
@@ -29,22 +31,26 @@ const messages: Record<string, string> = {
 
 type Status = "idle" | "starting" | "listening" | "stopping";
 
+const SILENCE_MS = 1500;
+const FINAL_RESULT_TIMEOUT_MS = 15000;
+const interrupted = "Speech recognition stopped. Try again or type your report.";
+const finishFailed = "Could not finish speech recognition. You can type your report.";
+
+type Session = {
+  stop: () => void;
+  release: (abort: boolean) => void;
+};
+
 export function useSpeechRecognition(locale: string, onFinal: (text: string) => void) {
-  const session = useRef<Recognition | null>(null);
+  const session = useRef<Session | null>(null);
   const [status, setStatus] = useState<Status>("idle");
   const [transcript, setTranscript] = useState({ final: "", interim: "" });
   const [error, setError] = useState("");
 
-  useEffect(() => () => {
-    const active = session.current;
-    session.current = null;
-    active?.abort();
-  }, []);
+  useEffect(() => () => session.current?.release(true), []);
 
   function cancel() {
-    const active = session.current;
-    session.current = null;
-    active?.abort();
+    session.current?.release(true);
     setStatus("idle");
     setTranscript({ final: "", interim: "" });
     setError("");
@@ -59,35 +65,82 @@ export function useSpeechRecognition(locale: string, onFinal: (text: string) => 
       return;
     }
 
-    let final = "";
     setError("");
     setTranscript({ final: "", interim: "" });
     try {
       const recognition = new Constructor();
-      session.current = recognition;
-      recognition.lang = locale;
-      recognition.continuous = true;
-      recognition.interimResults = true;
-      recognition.onstart = () => {
-        if (session.current === recognition) setStatus("listening");
+      let final = "";
+      let speechActive = false;
+      let detectedSpeech = false;
+      let stopping = false;
+      let timer: number | undefined;
+      const clearTimer = () => window.clearTimeout(timer);
+      const active: Session = {
+        release(abort) {
+          if (session.current !== active) return;
+          session.current = null;
+          clearTimer();
+          recognition.onstart = null;
+          recognition.onspeechstart = null;
+          recognition.onspeechend = null;
+          recognition.onresult = null;
+          recognition.onerror = null;
+          recognition.onend = null;
+          if (abort) recognition.abort();
+        },
+        stop() {
+          if (session.current !== active || stopping) return;
+          stopping = true;
+          clearTimer();
+          setStatus("stopping");
+          timer = window.setTimeout(() => finish(finishFailed, true), FINAL_RESULT_TIMEOUT_MS);
+          try {
+            recognition.stop();
+          } catch {
+            finish(finishFailed, true);
+          }
+        },
       };
-      const finish = (message: string) => {
-        if (session.current !== recognition) return;
-        session.current = null;
+      function finish(message: string, abort = false) {
+        if (session.current !== active) return;
+        active.release(abort);
         setStatus("idle");
         setTranscript({ final: "", interim: "" });
         setError(message);
         if (final) onFinal(final);
+      }
+
+      session.current = active;
+      recognition.lang = locale;
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.onstart = () => {
+        if (session.current === active && !stopping) setStatus("listening");
+      };
+      recognition.onspeechstart = () => {
+        if (session.current !== active || stopping) return;
+        detectedSpeech = true;
+        speechActive = true;
+        clearTimer();
+      };
+      recognition.onspeechend = () => {
+        if (session.current !== active || stopping || !speechActive) return;
+        speechActive = false;
+        // Transcript delivery can lag behind speech. Only native activity events arm this timer.
+        timer = window.setTimeout(active.stop, SILENCE_MS);
       };
       recognition.onresult = ({ results }) => {
-        if (session.current !== recognition) return;
+        if (session.current !== active) return;
         const all = Array.from(results);
         final = all.filter((result) => result.isFinal).map((result) => result[0].transcript.trim()).join(" ").trim();
         const interim = all.filter((result) => !result.isFinal).map((result) => result[0].transcript.trim()).join(" ");
         setTranscript({ final, interim });
       };
-      recognition.onerror = ({ error }) => finish(messages[error] ?? "Speech recognition stopped. Try again or type your report.");
-      recognition.onend = () => finish(final ? "" : messages["no-speech"]);
+      recognition.onerror = ({ error }) => finish(messages[error] ?? interrupted);
+      recognition.onend = () => {
+        if (stopping && final) finish("");
+        else finish(detectedSpeech || final ? interrupted : messages["no-speech"]);
+      };
       setStatus("starting");
       recognition.start();
     } catch (failure) {
@@ -98,14 +151,7 @@ export function useSpeechRecognition(locale: string, onFinal: (text: string) => 
   }
 
   function stop() {
-    if (!session.current || status !== "listening") return;
-    setStatus("stopping");
-    try {
-      session.current.stop();
-    } catch {
-      cancel();
-      setError("Could not finish speech recognition. You can type your report.");
-    }
+    if (status === "listening") session.current?.stop();
   }
 
   return { start, stop, cancel, status, transcript, error };

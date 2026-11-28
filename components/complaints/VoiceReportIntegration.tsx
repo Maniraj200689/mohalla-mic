@@ -4,6 +4,7 @@ import { useCallback, useState } from "react";
 import type { Complaint, ComplaintDraft, Coordinates } from "../../types/complaint";
 import { complaintStore } from "../../lib/storage";
 import { VoiceReport, type VoiceReportProps } from "../voice/VoiceReport";
+import { LocationPickerMap } from "../map/LocationPickerMap";
 import { LanguageSelector } from "../layout/language-selector";
 import { usePreferences } from "../layout/preferences-provider";
 import { Button, Card } from "../ui";
@@ -35,14 +36,16 @@ const fictionalLocations: FictionalLocation[] = [
 export function VoiceReportIntegration() {
   const { language, ready } = usePreferences();
   const [selectedLocationId, setSelectedLocationId] = useState("");
+  const [selectedCoordinates, setSelectedCoordinates] = useState<Coordinates | null>(null);
   const [reportStarted, setReportStarted] = useState(false);
   const [savedComplaintId, setSavedComplaintId] = useState<string | null>(null);
   const selectedLocation = fictionalLocations.find((location) => location.id === selectedLocationId) ?? null;
+  const resolvedCoordinates = selectedCoordinates ?? selectedLocation?.coordinates ?? null;
 
   const resolveLocation: VoiceReportProps["resolveLocation"] = useCallback((draft: Readonly<ComplaintDraft>) => {
-    if (!selectedLocation || !draft.landmark.trim()) return null;
-    return { ...selectedLocation.coordinates };
-  }, [selectedLocation]);
+    if (!resolvedCoordinates || !draft.landmark.trim()) return null;
+    return { ...resolvedCoordinates };
+  }, [resolvedCoordinates]);
 
   const onSaved: NonNullable<VoiceReportProps["onSaved"]> = useCallback((complaint: Complaint) => {
     setSavedComplaintId(complaint.id);
@@ -67,19 +70,30 @@ export function VoiceReportIntegration() {
           className="min-h-12 w-full max-w-xl rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] px-4 text-[var(--text-primary)]"
           value={selectedLocationId}
           disabled={!ready}
-          onChange={(event) => setSelectedLocationId(event.target.value)}
+          onChange={(event) => {
+            const locationId = event.target.value;
+            setSelectedLocationId(locationId);
+            setSelectedCoordinates(fictionalLocations.find((location) => location.id === locationId)?.coordinates ?? null);
+          }}
         >
           <option value="">Select a fictional demo location</option>
           {fictionalLocations.map((location) => <option key={location.id} value={location.id}>{location.label}</option>)}
         </select>
+        {selectedLocation && resolvedCoordinates && <div className="mt-4">
+          <p className="quiet-note mb-3">Adjust the pin to the exact spot for this fictional demo report. The marker can be dragged, or you can tap the map.</p>
+          <div className="location-picker-map-frame">
+            <LocationPickerMap value={resolvedCoordinates} onChange={setSelectedCoordinates} />
+          </div>
+        </div>}
         <div className="mt-4">
-          <Button disabled={!ready || !selectedLocation} onClick={() => setReportStarted(true)}>Continue with selected location</Button>
+          <Button disabled={!ready || !selectedLocation || !resolvedCoordinates} onClick={() => setReportStarted(true)}>Continue with selected location</Button>
         </div>
       </> : <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="m-0 text-sm font-semibold text-[var(--text-secondary)]">Selected: {selectedLocation?.label}</p>
         {!savedComplaintId && <Button variant="secondary" onClick={() => {
           setReportStarted(false);
           setSelectedLocationId("");
+          setSelectedCoordinates(null);
         }}>Change location and discard draft</Button>}
       </div>}
     </Card>

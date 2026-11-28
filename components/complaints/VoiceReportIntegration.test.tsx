@@ -18,6 +18,7 @@ async function startWithDemoLocation(id = "demo-bus-stop") {
   await waitFor(() => expect((screen.getByRole("button", { name: "English" }) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.change(screen.getByLabelText("Fictional demo location"), { target: { value: id } });
   await waitFor(() => expect((screen.getByRole("button", { name: "Continue with selected location" }) as HTMLButtonElement).disabled).toBe(false));
+  expect(screen.getByLabelText("Choose report location")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Continue with selected location" }));
   await screen.findByRole("heading", { name: "Speak or type your report" });
 }

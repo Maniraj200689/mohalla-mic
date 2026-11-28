@@ -32,6 +32,10 @@ const statusText = {
   stopping: "Finishing transcription…",
 };
 
+function appendFinalText(description: string, final: string) {
+  return [description.trim(), final].filter(Boolean).join(" ");
+}
+
 export function VoiceReport(props: VoiceReportProps) {
   const [description, setDescription] = useState("");
   return <ReportSession key={props.language} {...props} description={description} setDescription={setDescription} />;
@@ -57,12 +61,16 @@ function ReportSession({ language, resolveLocation, storage, onSaved, descriptio
   const returnToEdit = useRef(false);
   const locale = speechLocales[language];
   const speech = useSpeechRecognition(locale, (final) => {
-    setDescription((current) => [current.trim(), final].filter(Boolean).join(" "));
+    setDescription((current) => appendFinalText(current, final));
   });
   const readBack = useSpeechSynthesis();
   const category = categoryOverride || categorize(sanitize(description));
   const landmark = landmarkOverride ?? extractLandmark(sanitize(description), language);
   const recording = speech.status !== "idle";
+  const finishing = speech.status === "stopping";
+  const descriptionWithFinal = finishing && speech.transcript.final
+    ? appendFinalText(description, speech.transcript.final)
+    : description;
 
   useEffect(() => () => { reviewRequest.current = null; }, []);
   useEffect(() => {
@@ -186,12 +194,13 @@ function ReportSession({ language, resolveLocation, storage, onSaved, descriptio
       </div>
       <p role="status">{statusText[speech.status]}</p>
       {speech.error && <p role="alert">{speech.error}</p>}
-      {recording && <p lang={language}>{speech.transcript.final} {speech.transcript.interim}</p>}
+      {recording && <p lang={language}>{!finishing && speech.transcript.final} {speech.transcript.interim}</p>}
       <fieldset disabled={resolving} className="space-y-3">
         <label className="block">
           Description
           <textarea ref={editField} className="block w-full rounded-lg border border-[var(--border)] bg-[var(--surface-raised)] p-3" rows={4}
-            lang={language} value={description} onChange={(event) => setDescription(event.target.value)} />
+            lang={language} value={descriptionWithFinal} readOnly={finishing}
+            onChange={(event) => setDescription(event.target.value)} />
         </label>
         <label className="block">
           Category

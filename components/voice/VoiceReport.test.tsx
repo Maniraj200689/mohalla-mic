@@ -64,7 +64,7 @@ describe("VoiceReport", () => {
 
   it("keeps No and missing voices on the review/edit path without saving", async () => {
     const { create } = setup();
-    vi.stubGlobal("speechSynthesis", { getVoices: () => [] });
+    vi.stubGlobal("speechSynthesis", { getVoices: () => [{ lang: "fr-FR" }] });
     vi.stubGlobal("SpeechSynthesisUtterance", class {});
     click("Use fictional sample");
     click("Review report");
@@ -92,7 +92,7 @@ describe("VoiceReport", () => {
     expect((screen.getByLabelText("Description") as HTMLTextAreaElement).disabled).toBe(false);
   });
 
-  it("streams interim text, appends only final text, and ignores callbacks after cancellation", () => {
+  it("streams interim text, shows final words while processing, and ignores callbacks after cancellation", () => {
     const { create } = setup();
     const sessions: MockRecognition[] = [];
     class MockRecognition {
@@ -105,7 +105,7 @@ describe("VoiceReport", () => {
       abort = vi.fn();
       constructor() { sessions.push(this); }
       start() { this.onstart?.(); }
-      stop() { this.onend?.(); }
+      stop = vi.fn();
       result(transcript: string, isFinal: boolean) {
         this.onresult?.({ results: [{ isFinal, 0: { transcript } }] });
       }
@@ -118,8 +118,18 @@ describe("VoiceReport", () => {
     act(() => sessions[0].result("Water near", false));
     expect(screen.getByText("Water near")).toBeTruthy();
     expect(description.value).toBe("Existing notes.");
-    act(() => sessions[0].result("Water near the park.", true));
+    act(() => sessions[0].result("Water near", true));
     click("Stop recording");
+    expect(sessions[0].stop).toHaveBeenCalledOnce();
+    expect(screen.getByText(/Finishing transcription/)).toBeTruthy();
+    expect(description.value).toBe("Existing notes. Water near");
+    act(() => sessions[0].onresult?.({ results: [
+      { isFinal: true, 0: { transcript: "Water near" } },
+      { isFinal: true, 0: { transcript: "the park." } },
+    ] }));
+    expect(description.value).toBe("Existing notes. Water near the park.");
+    expect(screen.getByText(/Finishing transcription/)).toBeTruthy();
+    act(() => sessions[0].onend?.());
     expect(description.value).toBe("Existing notes. Water near the park.");
     click("Start microphone");
     click("Cancel recording");

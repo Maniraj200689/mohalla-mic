@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { motion, useReducedMotion, useScroll, useTransform } from "framer-motion";
 import {
@@ -21,6 +22,7 @@ import {
   UsersRound,
 } from "lucide-react";
 import type { Complaint, ComplaintCategory } from "@/types/complaint";
+import { ComplaintMap } from "@/components/map";
 import { complaintStore } from "@/lib/storage";
 import "./landing.css";
 
@@ -40,7 +42,6 @@ function Reveal({ children, className = "", delay = 0 }: { children: ReactNode; 
     transition={{ duration: reduceMotion ? 0 : 0.58, delay: reduceMotion ? 0 : delay, ease: [0.22, 0.61, 0.36, 1] }}
   >{children}</motion.div>;
 }
-
 function AnimatedValue({ value }: { value: number | null }) {
   const reduceMotion = useReducedMotion();
   return <motion.span
@@ -75,40 +76,26 @@ function getCounts(complaints: Complaint[]) {
   };
 }
 
-function MapPreview({ complaints }: { complaints: Complaint[] }) {
-  const reduceMotion = useReducedMotion();
-  const points = useMemo(() => {
-    if (complaints.length === 0) return [];
-    const latitudes = complaints.map((item) => item.location.latitude);
-    const longitudes = complaints.map((item) => item.location.longitude);
-    const minLat = Math.min(...latitudes), maxLat = Math.max(...latitudes);
-    const minLng = Math.min(...longitudes), maxLng = Math.max(...longitudes);
-    const latSpan = Math.max(maxLat - minLat, 0.0001);
-    const lngSpan = Math.max(maxLng - minLng, 0.0001);
-    return complaints.map((complaint) => ({
-      complaint,
-      x: 34 + ((complaint.location.longitude - minLng) / lngSpan) * 452,
-      y: 28 + ((maxLat - complaint.location.latitude) / latSpan) * 264,
-    }));
-  }, [complaints]);
+function getCurrentWeekLabel(date: Date): string {
+  const start = new Date(date);
+  start.setHours(0, 0, 0, 0);
+  start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+  const end = new Date(start);
+  end.setDate(end.getDate() + 6);
+  const dayMonth = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short" });
+  const startDate = dayMonth.format(start).toUpperCase();
+  const endDate = dayMonth.format(end).toUpperCase();
+  const year = end.getFullYear();
+  return start.getFullYear() === year
+    ? `${startDate} – ${endDate} ${year}`
+    : `${startDate} ${start.getFullYear()} – ${endDate} ${year}`;
+}
 
-  return <div className="landing-map" aria-label={`Map preview with ${points.length} complaint locations`}>
-    <svg viewBox="0 0 520 320" role="img" aria-label="Local street map with reported issue markers">
-      <rect width="520" height="320" fill="#e8e7dc" />
-      <path d="M-15 75 530 236M-12 220 480 -20M88 340 300 -12M388 336 191 -15M-8 145 505 66M21 -12 518 290" className="landing-map-road-minor" />
-      <path d="M-30 286 173 212 329 148 555 53" className="landing-map-road-major" />
-      <path d="M-15 75 530 236M-12 220 480 -20M88 340 300 -12M388 336 191 -15M-8 145 505 66M21 -12 518 290" className="landing-map-road-center" />
-      <path d="M51 28h74v43H51zM342 34h90v38h-90zM207 245h66v41h-66z" className="landing-map-park" />
-      {points.map(({ complaint, x, y }, index) => <a key={complaint.id} href={`/app/complaint/${encodeURIComponent(complaint.id)}`} aria-label={`View report: ${complaint.title}`}>
-        <motion.circle
-          cx={x} cy={y} r="8" className="landing-map-marker"
-          initial={false}
-          animate={reduceMotion ? { r: 8 } : { r: [7, 9, 7], opacity: [0.88, 1, 0.88] }}
-          transition={{ duration: 2.8, delay: (index % 6) * 0.24, repeat: reduceMotion ? 0 : Infinity, ease: "easeInOut" }}
-        />
-        <circle cx={x} cy={y} r="3" className="landing-map-marker-core" />
-      </a>)}
-    </svg>
+function MapPreview({ complaints, onComplaintSelect }: { complaints: Complaint[]; onComplaintSelect: (complaint: Complaint) => void }) {
+  return <div className={`landing-map${complaints.length ? " is-live-map" : ""}`} aria-label={`Map preview with ${complaints.length} complaint locations`}>
+    {complaints.length === 0
+      ? <div className="landing-map-empty" role="status">Report locations will appear here when neighbours submit reports.</div>
+      : <ComplaintMap className="landing-map-panel" complaints={complaints} onComplaintSelect={onComplaintSelect} />}
     <Link href="/app" className="landing-map-link">Open neighbourhood map <ArrowRight size={15} aria-hidden="true" /></Link>
   </div>;
 }
@@ -118,6 +105,7 @@ function StepIcon({ children }: { children: React.ReactNode }) {
 }
 
 export function LandingPage() {
+  const router = useRouter();
   const heroRef = useRef<HTMLElement>(null);
   const reduceMotion = useReducedMotion();
   const { scrollYProgress } = useScroll({ target: heroRef, offset: ["start start", "end start"] });
@@ -125,11 +113,13 @@ export function LandingPage() {
   const [complaints, setComplaints] = useState<Complaint[]>([]);
   const [dataReady, setDataReady] = useState(false);
   const [dataError, setDataError] = useState(false);
+  const [weekLabel, setWeekLabel] = useState("");
   const [waveActive, setWaveActive] = useState(false);
   const refresh = useCallback(() => {
     try {
       setComplaints(complaintStore.list());
       setDataError(false);
+      setWeekLabel(getCurrentWeekLabel(new Date()));
     } catch {
       setDataError(true);
     } finally {
@@ -145,7 +135,7 @@ export function LandingPage() {
 
   const counts = useMemo(() => getCounts(complaints), [complaints]);
   const categoryMax = Math.max(1, ...counts.categoryCounts.map((item) => item.count));
-  const topLocality = complaints.find((item) => item.location.locality)?.location.locality ?? "Neighbourhood overview";
+  const topLocality = complaints.find((item) => item.location.locality)?.location.locality;
   const shownTotal = dataReady && !dataError ? counts.reportCount : null;
   const shownVerified = dataReady && !dataError ? counts.verified : null;
   const shownOpen = dataReady && !dataError ? counts.open : null;
@@ -173,7 +163,7 @@ export function LandingPage() {
     <main>
       <section className="landing-hero" ref={heroRef} aria-labelledby="landing-title">
         <motion.div className="hero-photo" style={{ y: reduceMotion ? 0 : photoY, scale: reduceMotion ? 1 : 1.08 }} aria-hidden="true">
-          <Image src="/aerial-crossing.jpg" alt="" fill priority sizes="100vw" className="hero-photo-image" />
+          <Image src="/bengaluru-street-vendor.jpg" alt="" fill priority sizes="100vw" className="hero-photo-image" />
         </motion.div>
         <div className="hero-shade" aria-hidden="true" />
         <div className="hero-content">
@@ -191,7 +181,7 @@ export function LandingPage() {
             <span>{waveActive ? "Waveform preview on" : "Preview voice waveform"}</span>
           </button>
         </div>
-        <a className="photo-credit" href="https://unsplash.com/photos/aerial-view-photography-of-people-crossing-road-wuCNi2XfBeE" target="_blank" rel="noreferrer">Photo: Ryoji Iwata / Unsplash</a>
+        <a className="photo-credit" href="https://unsplash.com/photos/auto-rickshaw-passes-a-busy-street-shop-IbPCQDvInBQ" target="_blank" rel="noreferrer">Photo: Fabio Sasso / Unsplash</a>
         <TraceLine />
       </section>
 
@@ -224,13 +214,14 @@ export function LandingPage() {
         <Reveal className="bulletin-paper">
           <div className="bulletin-topline"><span>MOHALLA MIC <i /> COMMUNITY EDITION</span><span>LOCAL REPORTS · LIVE</span></div>
           <div className="bulletin-heading-row">
-            <div><h2 id="bulletin-heading">Weekly Bulletin</h2><p>This neighbourhood, in view</p></div>
+            <div><h2 id="bulletin-heading">Weekly Bulletin</h2><p>{weekLabel || "THIS WEEK"}</p></div>
             <span className="bulletin-stamp">FROM<br />YOUR<br />MOHALLA</span>
           </div>
           <div className="bulletin-columns">
             {counts.categoryCounts.map(({ category, count }, index) => {
               const { label, Icon } = categoryInfo[category];
-              const latest = complaints.find((complaint) => complaint.category === category);
+              const latest = complaints.filter((complaint) => complaint.category === category)
+                .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
               return <article className="bulletin-column" key={category}>
                 <div className="bulletin-category"><Icon size={24} strokeWidth={1.5} aria-hidden="true" /><h3>{label}</h3></div>
                 <p className="bulletin-count">{dataError ? "Unavailable" : dataReady ? `${count} ${count === 1 ? "report" : "reports"}` : "Loading reports"}</p>
@@ -240,7 +231,7 @@ export function LandingPage() {
             })}
             <article className="bulletin-column bulletin-verification">
               <div className="bulletin-category"><BadgeCheck size={24} strokeWidth={1.5} aria-hidden="true" /><h3>Neighbour<br />verification</h3></div>
-              <p className="bulletin-count">{dataError ? "Unavailable" : dataReady ? `${counts.verified} verified` : "Loading reports"}</p>
+              <p className="bulletin-count">{dataError ? "Unavailable" : dataReady ? `${counts.verified} verified ${counts.verified === 1 ? "issue" : "issues"}` : "Loading reports"}</p>
               <p>{counts.awaiting ? `${counts.awaiting} awaiting neighbour updates.` : "Check a report’s status and history."}</p>
             </article>
             <aside className="weekly-brief-card">
@@ -249,6 +240,7 @@ export function LandingPage() {
               <Link href="/brief">Read the brief <ArrowRight size={16} aria-hidden="true" /></Link>
             </aside>
           </div>
+          {dataReady && !dataError && complaints.length === 0 && <p className="bulletin-empty-state" role="status">No reports yet. Be the first voice in your neighbourhood.</p>}
           <p className="bulletin-footnote">{dataError ? "Local complaint data is unavailable in this browser." : dataReady ? `${counts.reportCount.toLocaleString()} neighbour reports across ${complaints.length.toLocaleString()} complaints, from local complaint data.` : "Loading local complaint data…"}</p>
         </Reveal>
       </section>
@@ -258,16 +250,16 @@ export function LandingPage() {
           <p className="section-label">Neighbourhood insights <span aria-hidden="true" /></p>
           <h2 id="neighbourhood-heading">Your mohalla,<br />at a glance</h2>
           <p>A live view of reports, verification, and the concerns neighbours are following together.</p>
-          <p className="map-locality"><MapPin size={15} aria-hidden="true" />{topLocality}</p>
+          {topLocality && <p className="map-locality"><MapPin size={15} aria-hidden="true" />{topLocality}</p>}
           <Link className="neighbourhood-link" href="/app">See neighbourhood reports <ArrowRight size={16} aria-hidden="true" /></Link>
         </Reveal>
-        <Reveal className="neighbourhood-map-wrap" delay={0.08}><MapPreview complaints={dataError ? [] : complaints} /></Reveal>
+        <Reveal className="neighbourhood-map-wrap" delay={0.08}><MapPreview complaints={dataError ? [] : complaints} onComplaintSelect={(complaint) => router.push(`/app/complaint/${encodeURIComponent(complaint.id)}`)} /></Reveal>
         <Reveal className="insights-panel" delay={0.16}>
           <div className="insights-heading"><span>This view</span><span>{dataError ? "Unavailable" : dataReady ? "Local data" : "Loading"}</span></div>
-          <div className="insight-row"><AudioLines size={21} strokeWidth={1.5} aria-hidden="true" /><div><strong><AnimatedValue value={shownTotal} /></strong><span>Neighbour reports</span></div><Sparkline values={counts.categoryCounts.map((item) => item.count)} /></div>
-          <div className="insight-row"><Check size={21} strokeWidth={1.5} aria-hidden="true" /><div><strong><AnimatedValue value={shownVerified} /></strong><span>Verified by neighbours</span></div><Sparkline values={[counts.open, counts.awaiting, counts.verified]} /></div>
-          <div className="insight-row"><Flag size={21} strokeWidth={1.5} aria-hidden="true" /><div><strong><AnimatedValue value={shownOpen} /></strong><span>Open and in progress</span></div><Sparkline values={[counts.verified, counts.open, counts.awaiting]} /></div>
-          <div className="insight-row insight-row-last"><ShieldCheck size={21} strokeWidth={1.5} aria-hidden="true" /><div><strong><AnimatedValue value={shownAwaiting} /></strong><span>Awaiting verification</span></div><Sparkline values={[counts.open, counts.awaiting, counts.verified]} /></div>
+          <div className="insight-row"><AudioLines size={21} strokeWidth={1.5} aria-hidden="true" /><div><strong><AnimatedValue value={shownTotal} /></strong><span>Neighbour reports</span></div></div>
+          <div className="insight-row"><Check size={21} strokeWidth={1.5} aria-hidden="true" /><div><strong><AnimatedValue value={shownVerified} /></strong><span>Verified by neighbours</span></div></div>
+          <div className="insight-row"><Flag size={21} strokeWidth={1.5} aria-hidden="true" /><div><strong><AnimatedValue value={shownOpen} /></strong><span>Open and in progress</span></div></div>
+          <div className="insight-row insight-row-last"><ShieldCheck size={21} strokeWidth={1.5} aria-hidden="true" /><div><strong><AnimatedValue value={shownAwaiting} /></strong><span>Awaiting verification</span></div></div>
           {dataError && <p className="insights-error" role="status">Could not read local reports.</p>}
         </Reveal>
       </section>
@@ -292,10 +284,4 @@ export function LandingPage() {
       <div className="footer-bottom"><span>Made for neighbours, with care.</span><a href="#landing-title">Back to top <ChevronRight size={14} className="footer-up" aria-hidden="true" /></a></div>
     </footer>
   </div>;
-}
-
-function Sparkline({ values }: { values: number[] }) {
-  const max = Math.max(1, ...values);
-  const points = values.map((value, index) => `${index * 24},${25 - (value / max) * 20}`).join(" ");
-  return <svg className="insight-sparkline" viewBox="0 0 48 28" aria-hidden="true"><polyline points={points} /></svg>;
 }

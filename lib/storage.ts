@@ -141,95 +141,17 @@ function isStoreData(value: unknown): value is ComplaintStoreDataV1 {
       mergedId.length > 0 && isString(canonicalId));
 }
 
-const DEMO_REOPENED_IDS = new Set(["demo-17", "demo-18"]);
-const DEMO_ROWS: Array<[
-  ComplaintCategory,
-  string,
-  string,
-  number,
-  number,
-]> = [
-  ["garbage", "Overflowing bins beside the stop", "Demo Street Bus Stop", 12.971600, 77.594600],
-  ["garbage", "Litter beside the bins", "Demo Street Bus Stop", 12.971690, 77.594680],
-  ["water", "Pipe leaking at the corner", "Banyan Corner", 12.972050, 77.595000],
-  ["water", "Water pooling from a leak", "Banyan Corner", 12.972140, 77.595080],
-  ["streetlight", "Lamp is out near the bakery", "Rose Bakery Junction", 12.972500, 77.594250],
-  ["streetlight", "Dark stretch by the lamp", "Rose Bakery Junction", 12.972590, 77.594330],
-  ["garbage", "Missed collection at the curb", "Community Hall Gate", 12.970900, 77.595100],
-  ["garbage", "Waste left after collection", "Community Hall Gate", 12.970990, 77.595180],
-  ["water", "Drain overflows after rain", "Mango Tree Lane", 12.973100, 77.593900],
-  ["streetlight", "Light flickers near the crossing", "Blue Gate Crossing", 12.973400, 77.595400],
-  ["garbage", "Public bin lid is broken", "Flower Stall Corner", 12.970700, 77.593800],
-  ["water", "Tap leaks beside the walkway", "Demo Park Entrance", 12.971200, 77.596000],
-  ["streetlight", "Lane entrance is unlit", "Paper Shop Bend", 12.974000, 77.594700],
-  ["garbage", "Packaging scattered by the wall", "Painted Wall Turn", 12.970200, 77.594300],
-  ["water", "Standing water near the steps", "Community Garden Steps", 12.972900, 77.596100],
-  ["streetlight", "Dark patch near the speed bump", "Yellow House Bend", 12.969900, 77.595700],
-  ["garbage", "Collection point remains untidy", "Demo Street East End", 12.973700, 77.592900],
-  ["water", "Recurring leak beside the footpath", "Demo Street West End", 12.969800, 77.593500],
-];
+function emptyStoreData(): ComplaintStoreDataV1 {
+  return { version: 1, complaints: [], canonicalIdByMergedId: {} };
+}
 
-function makeDemoSeed(): ComplaintStoreDataV1 {
-  const complaints = DEMO_ROWS.map(([category, title, landmark, latitude, longitude], index): Complaint => {
-    const id = `demo-${String(index + 1).padStart(2, "0")}`;
-    const createdAt = `2025-01-${String(index + 1).padStart(2, "0")}T08:00:00.000Z`;
-    const reopened = DEMO_REOPENED_IDS.has(id);
-    const fixStartedAt = `2025-02-${String(index + 1).padStart(2, "0")}T08:00:00.000Z`;
-    const completedAt = `2025-02-${String(index + 1).padStart(2, "0")}T09:00:00.000Z`;
-    const history: ComplaintHistoryEntry[] = [{
-      id: `${id}-created`,
-      complaintId: id,
-      type: "created",
-      occurredAt: createdAt,
-      summary: "Fictional demo complaint created.",
-    }];
-    const verificationRounds: VerificationRound[] = [];
-
-    if (reopened) {
-      verificationRounds.push({
-        id: `${id}-round-1`,
-        startedAt: fixStartedAt,
-        completedAt,
-        result: "failed",
-        votes: [
-          { voterId: "neighbour-1", value: "yes", castAt: fixStartedAt },
-          { voterId: "neighbour-2", value: "no", castAt: fixStartedAt },
-          { voterId: "neighbour-3", value: "no", castAt: completedAt },
-        ],
-      });
-      history.push({
-        id: `${id}-verification-failed`,
-        complaintId: id,
-        type: "verification_failed",
-        occurredAt: completedAt,
-        summary: "Fictional demo verification failed; complaint reopened.",
-      });
-    }
-
-    return {
-      id,
-      category,
-      title,
-      description: `${title}. Fictional demo report for testing only.`,
-      language: "en",
-      location: {
-        latitude,
-        longitude,
-        landmark: `Demo location: ${landmark}`,
-        locality: "Fictional Demo Street, Bengaluru — not a real user location",
-      },
-      status: "open",
-      createdAt,
-      updatedAt: reopened ? completedAt : createdAt,
-      neighbourReportCount: 1,
-      mergedComplaintIds: [],
-      reopenCount: reopened ? 1 : 0,
-      verificationRounds,
-      history,
-    };
-  });
-
-  return { version: 1, complaints, canonicalIdByMergedId: {} };
+function isLegacySeedComplaint(complaint: Complaint): boolean {
+  return /^demo-(?:0[1-9]|1[0-8])$/.test(complaint.id)
+    && complaint.description.includes("Fictional demo report for testing only.")
+    && complaint.location.locality?.includes("Fictional Demo Street, Bengaluru") === true
+    && complaint.neighbourReportCount === 1
+    && complaint.mergedComplaintIds.length === 0
+    && complaint.history.every((entry) => entry.summary.startsWith("Fictional demo"));
 }
 
 function hasUnsanitizedText(value: string): boolean {
@@ -302,18 +224,33 @@ export function createComplaintStore(adapter?: ComplaintStorageAdapter): Complai
       throw new ComplaintStorageError("Complaint storage could not be read.", { cause: error });
     }
 
-    if (raw !== null) {
-      try {
-        const parsed: unknown = JSON.parse(raw);
-        if (isStoreData(parsed)) return parsed;
-      } catch {
-        // Invalid JSON is replaced with the deterministic demo collection below.
-      }
+    if (raw === null) {
+      const empty = emptyStoreData();
+      write(empty);
+      return empty;
     }
 
-    const seed = makeDemoSeed();
-    write(seed);
-    return seed;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (error) {
+      throw new ComplaintStorageError("Stored complaint data is invalid and was left untouched.", { cause: error });
+    }
+    if (!isStoreData(parsed)) {
+      throw new ComplaintStorageError("Stored complaint data is invalid and was left untouched.");
+    }
+
+    const legacySeedIds = new Set(parsed.complaints.filter(isLegacySeedComplaint).map((complaint) => complaint.id));
+    if (legacySeedIds.size === 0) return parsed;
+
+    const migrated: ComplaintStoreDataV1 = {
+      ...parsed,
+      complaints: parsed.complaints.filter((complaint) => !legacySeedIds.has(complaint.id)),
+      canonicalIdByMergedId: Object.fromEntries(Object.entries(parsed.canonicalIdByMergedId)
+        .filter(([mergedId, canonicalId]) => !legacySeedIds.has(mergedId) && !legacySeedIds.has(canonicalId))),
+    };
+    write(migrated);
+    return migrated;
   };
 
   const resolveId = (data: ComplaintStoreDataV1, id: string): string =>
@@ -395,7 +332,7 @@ export function createComplaintStore(adapter?: ComplaintStorageAdapter): Complai
     },
 
     resetDemoData() {
-      write(makeDemoSeed());
+      unsupported("Demo data reset");
     },
 
     subscribe(listener) {

@@ -79,12 +79,6 @@ export function VoiceReportIntegration() {
           <option value="">Select a fictional demo location</option>
           {fictionalLocations.map((location) => <option key={location.id} value={location.id}>{location.label}</option>)}
         </select>
-        {selectedLocation && resolvedCoordinates && <div className="mt-4">
-          <p className="quiet-note mb-3">Adjust the pin to the exact spot for this fictional demo report. The marker can be dragged, or you can tap the map.</p>
-          <div className="location-picker-map-frame">
-            <LocationPickerMap value={resolvedCoordinates} onChange={setSelectedCoordinates} />
-          </div>
-        </div>}
         <div className="mt-4">
           <Button disabled={!ready || !selectedLocation || !resolvedCoordinates} onClick={() => setReportStarted(true)}>Continue with selected location</Button>
         </div>
@@ -95,6 +89,12 @@ export function VoiceReportIntegration() {
           setSelectedLocationId("");
           setSelectedCoordinates(null);
         }}>Change location and discard draft</Button>}
+      </div>}
+      {selectedLocation && resolvedCoordinates && <div className={`location-picker-retainer${reportStarted ? " is-retained" : ""}`} aria-hidden={reportStarted} inert={reportStarted}>
+        {!reportStarted && <p className="quiet-note mb-3">Adjust the pin to the exact spot for this fictional demo report. The marker can be dragged, or you can tap the map.</p>}
+        <div className="location-picker-map-frame">
+          <LocationPickerMap value={resolvedCoordinates} onChange={setSelectedCoordinates} />
+        </div>
       </div>}
     </Card>
 

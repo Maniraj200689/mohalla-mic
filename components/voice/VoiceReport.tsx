@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { Mic } from "lucide-react";
 import { useSpeechRecognition } from "../../hooks/useSpeechRecognition";
 import { useSpeechSynthesis } from "../../hooks/useSpeechSynthesis";
 import { categorize } from "../../lib/categorize";
-import { extractLandmark } from "../../lib/extractLandmark";
+import { extractLandmark, isPrivateLandmark } from "../../lib/extractLandmark";
 import { sampleComplaints, speechLocales } from "../../lib/sampleComplaints";
 import { sanitize } from "../../lib/sanitize";
 import { summarize } from "../../lib/summarize";
@@ -13,6 +14,7 @@ import type {
 } from "../../types/complaint";
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
+import styles from "./voice-report.module.css";
 
 export type VoiceReportStorage = Pick<ComplaintStore, "create">;
 
@@ -20,20 +22,33 @@ export interface VoiceReportProps {
   language: ComplaintLanguage;
   resolveLocation: (
     draft: Readonly<ComplaintDraft>,
-  ) => ComplaintDraft["coordinates"] | Promise<ComplaintDraft["coordinates"]>;
+  ) => ResolvedReportLocation | Promise<ResolvedReportLocation>;
+  selectedLandmark?: string;
+  reviewLocationLabel?: string;
   storage: VoiceReportStorage;
   onSaved?: (complaint: Complaint) => void;
 }
 
+type ResolvedReportLocation = (NonNullable<ComplaintDraft["coordinates"]> & { landmark?: string }) | null;
+
 const statusText = {
   idle: "",
-  starting: "Starting the microphone…",
+  starting: "Connecting to the microphone…",
   listening: "Listening…",
-  stopping: "Finishing transcription…",
+  processing: "Processing speech…",
+  completed: "Recording completed.",
 };
 
-function appendFinalText(description: string, final: string) {
-  return [description.trim(), final].filter(Boolean).join(" ");
+const landmarkPrompt = "Enter a nearby public landmark, such as a park, school, or bus stop.";
+
+function RecordingTimer({ since }: { since: number }) {
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => setElapsed(Math.floor((performance.now() - since) / 1000)), 250);
+    return () => window.clearInterval(timer);
+  }, [since]);
+  const time = [Math.floor(elapsed / 60), elapsed % 60].map((value) => String(value).padStart(2, "0")).join(":");
+  return <span role="timer" aria-label="Recording time">{time}</span>;
 }
 
 export function VoiceReport(props: VoiceReportProps) {
@@ -46,7 +61,7 @@ type ReportSessionProps = VoiceReportProps & {
   setDescription: React.Dispatch<React.SetStateAction<string>>;
 };
 
-function ReportSession({ language, resolveLocation, storage, onSaved, description, setDescription }: ReportSessionProps) {
+function ReportSession({ language, resolveLocation, selectedLandmark, reviewLocationLabel, storage, onSaved, description, setDescription }: ReportSessionProps) {
   const id = useId();
   const [categoryOverride, setCategoryOverride] = useState<ComplaintCategory | "">("");
   const [landmarkOverride, setLandmarkOverride] = useState<string | null>(null);
@@ -54,23 +69,25 @@ function ReportSession({ language, resolveLocation, storage, onSaved, descriptio
   const [error, setError] = useState("");
   const [resolving, setResolving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [readBackRequested, setReadBackRequested] = useState(false);
   const reviewRequest = useRef<symbol | null>(null);
   const saveGuard = useRef(false);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   const editField = useRef<HTMLTextAreaElement>(null);
   const returnToEdit = useRef(false);
   const locale = speechLocales[language];
-  const speech = useSpeechRecognition(locale, (final) => {
-    setDescription((current) => appendFinalText(current, final));
+  const speech = useSpeechRecognition(locale, (captured) => {
+    setDescription((current) => [current.trim(), captured].filter(Boolean).join(" "));
   });
   const readBack = useSpeechSynthesis();
   const category = categoryOverride || categorize(sanitize(description));
   const landmark = landmarkOverride ?? extractLandmark(sanitize(description), language);
-  const recording = speech.status !== "idle";
-  const finishing = speech.status === "stopping";
-  const descriptionWithFinal = finishing && speech.transcript.final
-    ? appendFinalText(description, speech.transcript.final)
-    : description;
+  const canStop = speech.status === "starting" || speech.status === "listening";
+  const recording = canStop || speech.status === "processing";
+  const liveTranscript = [speech.transcript.final, speech.transcript.interim].filter(Boolean).join(" ");
+  const needsLandmark = !landmark.trim() || isPrivateLandmark(landmark);
+  const mapLandmark = selectedLandmark ?? reviewLocationLabel;
+  const publicSelection = mapLandmark && !isPrivateLandmark(mapLandmark) ? mapLandmark : undefined;
 
   useEffect(() => () => { reviewRequest.current = null; }, []);
   useEffect(() => {
@@ -86,8 +103,12 @@ function ReportSession({ language, resolveLocation, storage, onSaved, descriptio
     setError("");
     const cleanDescription = sanitize(description);
     const cleanLandmark = sanitize(landmark);
-    if (!cleanDescription || !category || !cleanLandmark) {
-      setError("Enter a description, select a category, and provide a nearby public landmark.");
+    if (!cleanLandmark || isPrivateLandmark(cleanLandmark)) {
+      setError(landmarkPrompt);
+      return;
+    }
+    if (!cleanDescription || !category) {
+      setError("Enter a description and select a category.");
       return;
     }
 
@@ -105,13 +126,19 @@ function ReportSession({ language, resolveLocation, storage, onSaved, descriptio
         setError("Location could not be resolved. Check the landmark and try again.");
         return;
       }
+      const reviewedLandmark = sanitize(reviewLocationLabel ?? coordinates.landmark ?? cleanLandmark);
+      if (!reviewedLandmark || isPrivateLandmark(reviewedLandmark)) {
+        setError("Choose a public location on the map before reviewing the report.");
+        return;
+      }
       const summary = summarize(cleanDescription, category, language);
+      setReadBackRequested(false);
       setReview({
         category,
         title: sanitize(summary.title),
         description: sanitize(summary.description),
         language,
-        location: { latitude: coordinates.latitude, longitude: coordinates.longitude, landmark: cleanLandmark },
+        location: { latitude: coordinates.latitude, longitude: coordinates.longitude, landmark: reviewedLandmark },
         confirmed: true,
       });
     } catch {
@@ -156,10 +183,14 @@ function ReportSession({ language, resolveLocation, storage, onSaved, descriptio
       {description === sampleComplaints[language] && <p>Fictional sample · demo location</p>}
       <p>Coordinates: {review.location.latitude}, {review.location.longitude}</p>
       <div className="utility-row">
-        <Button variant="secondary" onClick={() => readBack.speaking
-          ? readBack.stop()
-          : readBack.speak(`${review.title}. ${review.description}`, locale)}>
-          {readBack.speaking ? "Stop read-back" : "Read summary aloud"}
+        <Button variant="secondary" onClick={() => {
+          if (readBack.speaking) readBack.stop();
+          else {
+            setReadBackRequested(true);
+            readBack.speak(review.description, locale);
+          }
+        }}>
+          {readBack.speaking ? "Stop read-back" : readBackRequested ? "Replay summary" : "Read summary aloud"}
         </Button>
         <Button onClick={confirm}>Yes, save report</Button>
         <Button variant="secondary" onClick={() => {
@@ -178,28 +209,47 @@ function ReportSession({ language, resolveLocation, storage, onSaved, descriptio
     <Card as="section" className="style-panel" aria-labelledby={`${id}-heading`}>
       <h2 id={`${id}-heading`}>Speak or type your report</h2>
       <p id={`${id}-privacy`} className="quiet-note">
-        Your browser may send speech to a recognition service. Mohalla Mic never stores audio.
+        On-device recognition processes speech locally when ready. Otherwise, your browser may send speech to its recognition service. Mohalla Mic never stores audio.
       </p>
       <div className="utility-row">
-        {speech.status === "listening"
-          ? <Button onClick={speech.stop}>Stop recording</Button>
-          : <Button aria-describedby={`${id}-privacy`} disabled={recording || resolving} onClick={speech.start}>Start microphone</Button>}
-        {recording && <Button variant="secondary" onClick={speech.cancel}>Cancel recording</Button>}
+        {canStop
+          ? <Button onClick={speech.stop}>
+              {speech.status === "listening" && <Mic size={17} aria-hidden="true" className={styles.listeningIcon} />}
+              Stop recording
+            </Button>
+          : <Button aria-describedby={`${id}-privacy`} disabled={recording || resolving} onClick={() => {
+              readBack.stop();
+              speech.start();
+            }}>{speech.error ? "Retry microphone" : "Start microphone"}</Button>}
+        {canStop && <Button variant="secondary" onClick={speech.cancel}>Cancel recording</Button>}
+        {speech.status === "processing" && <Button variant="secondary" onClick={speech.keepCaptured}>Finish with captured text</Button>}
         <Button variant="secondary" disabled={recording || resolving} onClick={() => {
+          speech.cancel();
           setDescription(sampleComplaints[language]);
           setCategoryOverride("");
           setLandmarkOverride(null);
           setError("");
         }}>Use fictional sample</Button>
       </div>
+      {speech.packStatus === "downloadable" && <p className="quiet-note">
+        You can approve a one-time browser language pack setup for on-device recognition.
+      </p>}
+      {speech.packStatus === "downloadable" && <Button variant="secondary" disabled={recording || resolving} onClick={speech.downloadPack}>
+        Download {language === "hi" ? "Hindi" : "English"} language pack
+      </Button>}
+      {speech.packStatus === "downloading" && <p className="quiet-note" role="status">Setting up the language pack. Browser recognition is available meanwhile.</p>}
+      {speech.packStatus === "available" && <p className="quiet-note">On-device recognition is ready.</p>}
+      {speech.packStatus === "downloadable" && speech.packError && <p role="alert">{speech.packError}</p>}
+      {speech.browserFallback && <p className="quiet-note" role="status">On-device recognition became unavailable. Using browser recognition.</p>}
       <p role="status">{statusText[speech.status]}</p>
+      {speech.status === "listening" && <RecordingTimer since={speech.listeningSince} />}
       {speech.error && <p role="alert">{speech.error}</p>}
-      {recording && <p lang={language}>{!finishing && speech.transcript.final} {speech.transcript.interim}</p>}
+      {recording && liveTranscript && <p lang={language}>{liveTranscript}</p>}
       <fieldset disabled={resolving} className="space-y-3">
         <label className="block">
           Description
           <textarea ref={editField} className="block w-full rounded-lg border border-[var(--border)] bg-[var(--surface-raised)] p-3" rows={4}
-            lang={language} value={descriptionWithFinal} readOnly={finishing}
+            lang={language} value={description}
             onChange={(event) => setDescription(event.target.value)} />
         </label>
         <label className="block">
@@ -215,8 +265,17 @@ function ReportSession({ language, resolveLocation, storage, onSaved, descriptio
         <label className="block">
           Public landmark
           <input className="block w-full rounded-lg border border-[var(--border)] bg-[var(--surface-raised)] p-2" lang={language}
-            value={landmark} onChange={(event) => setLandmarkOverride(event.target.value)} />
+            aria-describedby={needsLandmark && error !== landmarkPrompt ? `${id}-landmark-help` : undefined}
+            value={landmark} onChange={(event) => {
+              setLandmarkOverride(event.target.value);
+              if (error === landmarkPrompt) setError("");
+            }} />
         </label>
+        {needsLandmark && error !== landmarkPrompt && <p id={`${id}-landmark-help`} className="quiet-note">{landmarkPrompt}</p>}
+        {needsLandmark && publicSelection && <Button variant="secondary" onClick={() => {
+          setLandmarkOverride(publicSelection);
+          setError("");
+        }}>Use selected location</Button>}
         <Button disabled={recording || resolving} onClick={prepareReview}>{resolving ? "Resolving location…" : "Review report"}</Button>
       </fieldset>
       {error && <p role="alert">{error}</p>}

@@ -2,6 +2,12 @@ import type { Complaint, ComplaintCategory, ComplaintStatus, Coordinates } from 
 
 export const DEMO_STREET_CENTER: Coordinates = { latitude: 12.9716, longitude: 77.5946 };
 
+export const FICTIONAL_LOCATION_CHOICES: ReadonlyArray<{ label: string; address: string; coordinates: Coordinates }> = [
+  { label: "Demo Street bus stop", address: "Fictional Demo Street Bus Stop", coordinates: DEMO_STREET_CENTER },
+  { label: "Banyan corner", address: "Fictional Banyan Corner", coordinates: { latitude: 12.97205, longitude: 77.595 } },
+  { label: "Rose bakery junction", address: "Fictional Rose Bakery Junction", coordinates: { latitude: 12.9725, longitude: 77.59425 } },
+];
+
 export const CATEGORY_LABELS: Record<ComplaintCategory, string> = {
   garbage: "Garbage",
   water: "Water",

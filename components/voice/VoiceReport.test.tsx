@@ -92,19 +92,19 @@ describe("VoiceReport", () => {
     expect((screen.getByLabelText("Description") as HTMLTextAreaElement).disabled).toBe(false);
   });
 
-  it("streams interim text, shows final words while processing, and ignores callbacks after cancellation", () => {
+  it("streams interim text, keeps typing available during processing, and ignores callbacks after cancellation", () => {
     const { create } = setup();
     const sessions: MockRecognition[] = [];
     class MockRecognition {
       lang = "";
       interimResults = false;
-      onstart?: () => void;
+      onaudiostart?: () => void;
       onend?: () => void;
       onresult?: (event: { results: { isFinal: boolean; 0: { transcript: string } }[] }) => void;
       onerror?: (event: { error: string }) => void;
       abort = vi.fn();
       constructor() { sessions.push(this); }
-      start() { this.onstart?.(); }
+      start = vi.fn();
       stop = vi.fn();
       result(transcript: string, isFinal: boolean) {
         this.onresult?.({ results: [{ isFinal, 0: { transcript } }] });
@@ -115,22 +115,29 @@ describe("VoiceReport", () => {
     fireEvent.change(description, { target: { value: "Existing notes." } });
     click("Start microphone");
     expect(sessions[0]).toMatchObject({ lang: "en-IN", interimResults: true });
+    expect(screen.getByRole("status").textContent).toMatch(/Connecting/);
+    expect(screen.queryByRole("timer")).toBeNull();
+    act(() => sessions[0].onaudiostart?.());
+    expect(screen.getByRole("status").textContent).toMatch(/Listening/);
+    expect(screen.getByRole("timer").textContent).toBe("00:00");
     act(() => sessions[0].result("Water near", false));
     expect(screen.getByText("Water near")).toBeTruthy();
     expect(description.value).toBe("Existing notes.");
     act(() => sessions[0].result("Water near", true));
     click("Stop recording");
     expect(sessions[0].stop).toHaveBeenCalledOnce();
-    expect(screen.getByText(/Finishing transcription/)).toBeTruthy();
-    expect(description.value).toBe("Existing notes. Water near");
+    expect(screen.getByRole("status").textContent).toMatch(/Processing/);
+    expect(screen.getByText("Water near")).toBeTruthy();
+    fireEvent.change(description, { target: { value: "Updated notes." } });
     act(() => sessions[0].onresult?.({ results: [
       { isFinal: true, 0: { transcript: "Water near" } },
       { isFinal: true, 0: { transcript: "the park." } },
     ] }));
-    expect(description.value).toBe("Existing notes. Water near the park.");
-    expect(screen.getByText(/Finishing transcription/)).toBeTruthy();
+    expect(screen.getByText("Water near the park.")).toBeTruthy();
     act(() => sessions[0].onend?.());
-    expect(description.value).toBe("Existing notes. Water near the park.");
+    expect(description.value).toBe("Updated notes. Water near the park.");
+    expect(screen.getByRole("status").textContent).toMatch(/completed/);
+    expect(screen.queryByRole("alert")).toBeNull();
     click("Start microphone");
     click("Cancel recording");
     expect(sessions[1].abort).toHaveBeenCalledOnce();
@@ -143,7 +150,64 @@ describe("VoiceReport", () => {
     act(() => sessions[2].onerror?.({ error: "not-allowed" }));
     expect(screen.getByRole("alert").textContent).toMatch(/permission was denied/);
     expect(description.disabled).toBe(false);
+    expect(screen.getByRole("button", { name: "Retry microphone" })).toBeTruthy();
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it("prompts for a public landmark and accepts a replacement for a private reference", async () => {
+    const { resolveLocation } = setup();
+    const landmark = screen.getByLabelText("Public landmark") as HTMLInputElement;
+    fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Water is leaking near my house." } });
+    expect(landmark.value).toBe("");
+    expect(screen.getByText(/Enter a nearby public landmark/)).toBeTruthy();
+    fireEvent.change(landmark, { target: { value: "my house" } });
+    click("Review report");
+    expect(screen.getByRole("alert").textContent).toMatch(/public landmark/);
+    expect(resolveLocation).not.toHaveBeenCalled();
+    fireEvent.change(landmark, { target: { value: "Cedar Park gate" } });
+    click("Review report");
+    await screen.findByRole("heading", { name: "Review your report" });
+    expect(resolveLocation).toHaveBeenCalledWith(expect.objectContaining({ landmark: "Cedar Park gate" }));
+  });
+
+  it("cleans up recognition and read-back when the selected language changes", async () => {
+    const sessions: { lang: string; abort: ReturnType<typeof vi.fn> }[] = [];
+    vi.stubGlobal("SpeechRecognition", class {
+      lang = "";
+      start() {}
+      abort = vi.fn();
+      constructor() { sessions.push(this); }
+    });
+    const speak = vi.fn();
+    const cancel = vi.fn();
+    const engine = Object.assign(new EventTarget(), {
+      getVoices: () => [{ lang: "en-IN" }, { lang: "hi-IN" }, { lang: "kn-IN" }],
+      speak, cancel,
+    });
+    vi.stubGlobal("speechSynthesis", engine);
+    vi.stubGlobal("SpeechSynthesisUtterance", class { constructor(public text: string) {} });
+    const props = { resolveLocation: () => coordinates, storage: { create: vi.fn() } };
+    const { rerender } = render(<VoiceReport {...props} language="en" />);
+    click("Start microphone");
+    expect(sessions[0].lang).toBe("en-IN");
+    rerender(<VoiceReport {...props} language="hi" />);
+    expect(sessions[0].abort).toHaveBeenCalledOnce();
+    click("Start microphone");
+    expect(sessions[1].lang).toBe("hi-IN");
+    click("Cancel recording");
+    click("Use fictional sample");
+    click("Review report");
+    await screen.findByRole("heading", { name: "Review your report" });
+    click("Read summary aloud");
+    expect(speak).toHaveBeenLastCalledWith(expect.objectContaining({ lang: "hi-IN" }));
+    rerender(<VoiceReport {...props} language="kn" />);
+    expect(cancel).toHaveBeenCalledOnce();
+    click("Use fictional sample");
+    click("Review report");
+    await screen.findByRole("heading", { name: "Review your report" });
+    click("Read summary aloud");
+    expect(speak).toHaveBeenLastCalledWith(expect.objectContaining({ lang: "kn-IN" }));
+    expect(props.storage.create).not.toHaveBeenCalled();
   });
 
   it("reads back the reviewed wording using a matching language voice", async () => {
@@ -157,7 +221,7 @@ describe("VoiceReport", () => {
     await screen.findByRole("button", { name: "Yes, save report" });
     click("Read summary aloud");
     expect(speak).toHaveBeenCalledWith(expect.objectContaining({
-      voice, lang: "en-IN", text: "Garbage report. Garbage has piled up near the bus stop.",
+      voice, lang: "en-IN", text: "Garbage has piled up near the bus stop.", rate: 0.95,
     }));
   });
 });

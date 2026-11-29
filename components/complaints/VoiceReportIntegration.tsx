@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { Complaint, ComplaintDraft, Coordinates, NewComplaintInput } from "../../types/complaint";
 import { complaintStore } from "../../lib/storage";
+import { sanitize } from "../../lib/sanitize";
 import { VoiceReport, type VoiceReportProps } from "../voice/VoiceReport";
 import { LocationPickerMap, type LocationSelection } from "../map/LocationPickerMap";
 import { LanguageSelector } from "../layout/language-selector";
@@ -54,15 +55,7 @@ export function VoiceReportIntegration() {
       if (!locationReady || !selectedCoordinates || !selectedAddress) {
         throw new Error("Choose a map location and readable address before saving.");
       }
-      return complaintStore.create({
-        ...input,
-        location: {
-          ...input.location,
-          latitude: selectedCoordinates.latitude,
-          longitude: selectedCoordinates.longitude,
-          landmark: selectedAddress,
-        },
-      });
+      return complaintStore.create(input);
     },
   }), [locationReady, selectedAddress, selectedCoordinates]);
 
@@ -94,7 +87,7 @@ export function VoiceReportIntegration() {
           <Button disabled={!ready || !locationReady} onClick={() => setReportStarted(true)}>Continue with selected location</Button>
         </div>
       </> : <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="m-0 text-sm font-semibold text-[var(--text-secondary)]">Selected address: {selectedAddress} · {selectedCoordinates?.latitude.toFixed(5)}, {selectedCoordinates?.longitude.toFixed(5)}</p>
+        <p className="m-0 text-sm font-semibold text-[var(--text-secondary)]">Selected address: {sanitize(selectedAddress)} · {selectedCoordinates?.latitude.toFixed(5)}, {selectedCoordinates?.longitude.toFixed(5)}</p>
         {!savedComplaintId && <Button variant="secondary" onClick={() => {
           setReportStarted(false);
           explicitCoordinateSelectionRef.current = false;
@@ -107,6 +100,7 @@ export function VoiceReportIntegration() {
 
     {reportStarted && locationReady && ready && <VoiceReport
       language={language}
+      reviewLocationLabel={selectedAddress}
       resolveLocation={resolveLocation}
       storage={storage}
       onSaved={onSaved}

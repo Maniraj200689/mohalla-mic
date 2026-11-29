@@ -1,11 +1,37 @@
 // @vitest-environment jsdom
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { PreferencesProvider } from "../layout/preferences-provider";
 import { VoiceReportIntegration } from "./VoiceReportIntegration";
 import { createComplaintStore } from "../../lib/storage";
 import { sampleComplaints } from "../../lib/sampleComplaints";
+import type { Coordinates } from "../../types/complaint";
+import type { LocationSelection } from "../map/LocationPickerMap";
+
+vi.mock("../map/LocationPickerMap", () => ({
+  LocationPickerMap: ({ onChange, onLocationChange }: {
+    onChange: (coordinates: Coordinates) => void;
+    onLocationChange?: (location: LocationSelection) => void;
+  }) => {
+    const coordinates = { latitude: 12.9716, longitude: 77.5946 };
+    const select = (address: string, addressStatus: LocationSelection["addressStatus"]) => {
+      onChange(coordinates);
+      onLocationChange?.({ ...coordinates, address, addressStatus });
+    };
+    return <div>
+      <button type="button" onClick={() => select("Fictional Demo Street Bus Stop", "demo")}>Choose test location</button>
+      <button type="button" onClick={() => select("", "unavailable")}>Choose unmapped test point</button>
+      <label>Readable address or nearby landmark
+        <input onChange={(event) => onLocationChange?.({
+          ...coordinates,
+          address: event.target.value,
+          addressStatus: event.target.value.trim() ? "manual" : "unavailable",
+        })} />
+      </label>
+    </div>;
+  },
+}));
 
 const COMPLAINTS_KEY = "mohalla-mic:complaints:v1";
 
@@ -13,12 +39,12 @@ function setup() {
   return render(<PreferencesProvider><VoiceReportIntegration /></PreferencesProvider>);
 }
 
-async function startWithDemoLocation(id = "demo-bus-stop") {
+async function startWithDemoLocation() {
   await screen.findByRole("button", { name: "English" });
   await waitFor(() => expect((screen.getByRole("button", { name: "English" }) as HTMLButtonElement).disabled).toBe(false));
-  fireEvent.change(screen.getByLabelText("Fictional demo location"), { target: { value: id } });
+  fireEvent.click(screen.getByRole("button", { name: "Choose test location" }));
   await waitFor(() => expect((screen.getByRole("button", { name: "Continue with selected location" }) as HTMLButtonElement).disabled).toBe(false));
-  expect(screen.getByLabelText("Choose report location")).toBeTruthy();
+  expect(screen.getByRole("region", { name: "Choose a report location" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Continue with selected location" }));
   await screen.findByRole("heading", { name: "Speak or type your report" });
 }
@@ -34,7 +60,7 @@ describe("report page integration", () => {
 
     const continueButton = await screen.findByRole("button", { name: "Continue with selected location" });
     expect(continueButton.hasAttribute("disabled")).toBe(true);
-    expect(screen.getByText(/does not read or assign your device location/)).toBeTruthy();
+    expect(screen.getByText(/Search for a real address/)).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Speak or type your report" })).toBeNull();
     expect(localStorage.getItem(COMPLAINTS_KEY)).toBeNull();
   });
@@ -45,7 +71,7 @@ describe("report page integration", () => {
     await waitFor(() => expect((screen.getByRole("button", { name: "Hindi" }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByRole("button", { name: "Hindi" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Hindi" }).getAttribute("aria-pressed")).toBe("true"));
-    await startWithDemoLocation("demo-banyan-corner");
+    await startWithDemoLocation();
 
     const description = screen.getByLabelText("Description") as HTMLTextAreaElement;
     expect(description.lang).toBe("hi");
@@ -67,7 +93,7 @@ describe("report page integration", () => {
     await screen.findByRole("heading", { name: "Review your report" });
 
     expect(localStorage.getItem(COMPLAINTS_KEY)).toBeNull();
-    expect(screen.getByText(/Selected: Fictional demo location — Demo Street Bus Stop/)).toBeTruthy();
+    expect(screen.getByText((_, element) => element?.tagName === "P" && (element.textContent?.startsWith("Selected address:") ?? false))).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "No, edit report" }));
     expect((screen.getByLabelText("Description") as HTMLTextAreaElement).value).toBe("Garbage has piled up near the bus stop.");
     expect(localStorage.getItem(COMPLAINTS_KEY)).toBeNull();
@@ -92,5 +118,27 @@ describe("report page integration", () => {
     cleanup();
     const reloadedStore = createComplaintStore();
     expect(reloadedStore.getById(savedId!)).toEqual(saved);
+  });
+
+  it("requires an explicit map point and saves a manual fallback address with its coordinates", async () => {
+    setup();
+    await screen.findByRole("button", { name: "English" });
+    fireEvent.click(screen.getByRole("button", { name: "Choose unmapped test point" }));
+    expect((await screen.findByRole("button", { name: "Continue with selected location" }) as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.change(screen.getByLabelText("Readable address or nearby landmark"), { target: { value: "Cedar Park entrance" } });
+    await waitFor(() => expect((screen.getByRole("button", { name: "Continue with selected location" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "Continue with selected location" }));
+    fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Garbage has piled up near Cedar Park." } });
+    fireEvent.click(screen.getByRole("button", { name: "Review report" }));
+    await screen.findByRole("heading", { name: "Review your report" });
+    fireEvent.click(screen.getByRole("button", { name: "Yes, save report" }));
+
+    const savedMessage = await screen.findByText(/was saved in this browser/);
+    const savedId = savedMessage.textContent?.match(/report ([\w-]+)/)?.[1];
+    const stored = JSON.parse(localStorage.getItem(COMPLAINTS_KEY) ?? "null");
+    expect(stored.complaints.find((complaint: { id: string }) => complaint.id === savedId)).toMatchObject({
+      location: { latitude: 12.9716, longitude: 77.5946, landmark: "Cedar Park entrance" },
+    });
   });
 });

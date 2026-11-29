@@ -46,6 +46,7 @@ export function useSpeechSynthesis() {
   }
 
   function speak(text: string, locale: string) {
+    const requestedAt = performance.now();
     stop();
     const engine = window.speechSynthesis;
     if (!engine || typeof window.SpeechSynthesisUtterance !== "function") {
@@ -58,8 +59,13 @@ export function useSpeechSynthesis() {
       const voices = engine.getVoices();
       if (voices.length === 0 && !timedOut) return false;
       clearVoiceWait();
-      const voice = voices.find((item) => normalizeLocale(item.lang) === requestedLocale)
-        ?? voices.find((item) => normalizeLocale(item.lang).split("-")[0] === language);
+      const matching = voices.filter((item) => normalizeLocale(item.lang).split("-")[0] === language);
+      const exact = matching.filter((item) => normalizeLocale(item.lang) === requestedLocale);
+      const candidates = exact.length ? exact : matching;
+      const voice = candidates.find((item) => item.localService && item.default)
+        ?? candidates.find((item) => item.localService)
+        ?? candidates.find((item) => item.default)
+        ?? candidates[0];
       if (!voice) {
         setSpeaking(false);
         setError("No voice is available for this language. You can review the written summary.");
@@ -68,6 +74,12 @@ export function useSpeechSynthesis() {
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = voice.lang;
       utterance.voice = voice;
+      utterance.rate = 0.95;
+      utterance.onstart = () => {
+        if (active.current === utterance) {
+          performance.measure("mohalla-mic:read-back-to-playback", { start: requestedAt });
+        }
+      };
       const finish = (message: string) => {
         if (active.current !== utterance) return;
         active.current = null;

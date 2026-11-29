@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { PreferencesProvider } from "../layout/preferences-provider";
+import { ComplaintDetail } from "./ComplaintDetail";
 import { VoiceReportIntegration } from "./VoiceReportIntegration";
 import { createComplaintStore } from "../../lib/storage";
 import { sampleComplaints } from "../../lib/sampleComplaints";
@@ -111,13 +112,51 @@ describe("report page integration", () => {
     expect(saved).toMatchObject({
       language: "en",
       category: "garbage",
-      location: { latitude: 12.9716, longitude: 77.5946 },
+      location: { latitude: 12.9716, longitude: 77.5946, landmark: "Fictional Demo Street Bus Stop" },
     });
     expect(JSON.stringify(saved)).not.toMatch(/audio|rawTranscript/i);
 
     cleanup();
     const reloadedStore = createComplaintStore();
     expect(reloadedStore.getById(savedId!)).toEqual(saved);
+  });
+
+  it("shows the same sanitized address at review, in storage, and on complaint detail", async () => {
+    const { unmount } = setup();
+    await screen.findByRole("button", { name: "English" });
+    fireEvent.click(screen.getByRole("button", { name: "Choose unmapped test point" }));
+    fireEvent.change(screen.getByLabelText("Readable address or nearby landmark"), {
+      target: { value: "  Cedar Park entrance, reference 12345  " },
+    });
+    const continueButton = screen.getByRole<HTMLButtonElement>("button", { name: "Continue with selected location" });
+    await waitFor(() => expect(continueButton.disabled).toBe(false));
+    fireEvent.click(continueButton);
+    fireEvent.change(screen.getByLabelText("Description"), {
+      target: { value: "Garbage has piled up near the library." },
+    });
+    expect(screen.getByLabelText<HTMLInputElement>("Public landmark").value).toBe("library");
+
+    fireEvent.click(screen.getByRole("button", { name: "Review report" }));
+    const review = await screen.findByRole("region", { name: "Review your report" });
+    const expected = "Cedar Park entrance, reference [redacted]";
+    const reviewedLocation = within(review).getByText(expected).textContent;
+    expect(review.textContent).not.toContain("12345");
+    expect(screen.getByText(/Selected address:/).textContent).not.toContain("12345");
+    expect(localStorage.getItem(COMPLAINTS_KEY)).toBeNull();
+    fireEvent.click(within(review).getByRole("button", { name: "Yes, save report" }));
+
+    const savedMessage = await screen.findByText(/was saved in this browser/);
+    const savedId = savedMessage.textContent?.match(/report ([\w-]+)/)?.[1];
+    if (!savedId) throw new Error("Expected a saved report ID");
+    const saved = createComplaintStore().getById(savedId);
+    expect(saved?.location).toEqual({
+      latitude: 12.9716, longitude: 77.5946, landmark: reviewedLocation,
+    });
+    expect(localStorage.getItem(COMPLAINTS_KEY)).not.toContain("12345");
+
+    unmount();
+    render(<ComplaintDetail id={savedId} />);
+    expect((await screen.findByText(expected)).textContent).toBe(reviewedLocation);
   });
 
   it("requires an explicit map point and saves a manual fallback address with its coordinates", async () => {
@@ -130,6 +169,9 @@ describe("report page integration", () => {
     await waitFor(() => expect((screen.getByRole("button", { name: "Continue with selected location" }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByRole("button", { name: "Continue with selected location" }));
     fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Garbage has piled up near Cedar Park." } });
+    fireEvent.change(screen.getByLabelText("Public landmark"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Use selected location" }));
+    expect((screen.getByLabelText("Public landmark") as HTMLInputElement).value).toBe("Cedar Park entrance");
     fireEvent.click(screen.getByRole("button", { name: "Review report" }));
     await screen.findByRole("heading", { name: "Review your report" });
     fireEvent.click(screen.getByRole("button", { name: "Yes, save report" }));

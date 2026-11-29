@@ -51,6 +51,19 @@ describe("speech synthesis with a mocked browser engine", () => {
     },
   );
 
+  it("prefers an exact locally installed voice and measures actual playback start", () => {
+    const { engine, voices } = mockEngine("en-US", "en-IN", "en-IN");
+    Object.assign(voices[2], { localService: true, default: true });
+    const { result } = renderHook(useSpeechSynthesis);
+    const measure = vi.spyOn(performance, "measure");
+    act(() => result.current.speak("Test", "en-IN"));
+    expect(engine.speak).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ voice: voices[2], rate: 0.95 }));
+    expect(measure).not.toHaveBeenCalled();
+    act(() => engine.speak.mock.calls[0][0].onstart());
+    expect(measure).toHaveBeenCalledWith("mohalla-mic:read-back-to-playback", expect.objectContaining({ start: expect.any(Number) }));
+    measure.mockRestore();
+  });
+
   it.each(["hi-IN", "kn-IN"])("keeps written review when %s has no matching voice", (locale) => {
     const { engine } = mockEngine("en-US");
     const { result } = renderHook(useSpeechSynthesis);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Complaint, ComplaintStoreDataV1 } from "@/types/complaint";
+import type { Complaint, ComplaintStoreDataV1, NewComplaintInput } from "@/types/complaint";
 import { buildWeeklyBrief } from "./weeklyBrief";
 import { createComplaintStore } from "./storage";
 import type { ComplaintStorageAdapter } from "./storage";
@@ -197,5 +197,31 @@ describe("weekly brief data", () => {
     expect(snapshot.statistics).toMatchObject({ totalNeighbourReports: 3, reportsLast7Days: 1, openComplaints: 1 });
     expect(snapshot.voiceSummary).toContain("1 neighbour report was recorded");
     expect(storage.value).toBe(JSON.stringify(data));
+  });
+
+  it("persists merged report totals and weekly history through a store reload", () => {
+    const storage = new MemoryStorage();
+    const input: NewComplaintInput = {
+      category: "garbage",
+      title: "Fictional waste beside the bus stop",
+      description: "A fictional storage integration test report.",
+      language: "en",
+      location: { latitude: 12.9716, longitude: 77.5946, landmark: "Fictional Cedar Bus Stop" },
+      confirmed: true,
+    };
+    const firstStore = createComplaintStore(storage);
+    const initial = firstStore.create(input);
+    const merged = firstStore.create({ ...input, title: "Second fictional waste report" });
+
+    const reloaded = createComplaintStore(storage);
+    const brief = reloaded.getWeeklyBriefData();
+    const mergedAlias = merged.mergedComplaintIds[0];
+    expect(reloaded.getById(mergedAlias)?.id).toBe(initial.id);
+    expect(brief.statistics.totalNeighbourReports).toBe(2);
+    expect(brief.statistics.reportsLast7Days).toBe(2);
+    expect(brief.statistics.complaintsReportedLast7Days).toBe(1);
+    expect(brief.problems).toHaveLength(1);
+    expect(brief.problems[0]).toMatchObject({ complaintId: initial.id, neighbourReportCount: 2, reportCount: 2 });
+    expect(JSON.parse(storage.value ?? "{}").canonicalIdByMergedId[mergedAlias]).toBe(initial.id);
   });
 });

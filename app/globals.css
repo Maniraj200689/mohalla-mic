@@ -186,6 +186,33 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible {
 .complaint-detail-meta { display: flex; flex-wrap: wrap; gap: 18px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--text-muted-readable); font-size: .84rem; }
 .complaint-history { margin-top: 48px; }
 .complaint-history .section-heading { margin: 8px 0 20px; }
+.complaint-merge-note { margin: 14px 0 0; padding: 11px 13px; border-left: 2px solid var(--accent); color: var(--text-secondary); background: color-mix(in srgb, var(--accent) 6%, var(--surface)); font-size: .78rem; line-height: 1.55; }
+.complaint-merge-note strong { display: block; margin-bottom: 2px; color: var(--text-primary); }
+.complaint-card-merged { animation: complaint-merge-arrival 900ms ease-out; }
+@keyframes complaint-merge-arrival { 0% { outline: 2px solid color-mix(in srgb, var(--accent) 48%, transparent); outline-offset: 1px; } 100% { outline: 2px solid transparent; outline-offset: 5px; } }
+.complaint-canonical-note { margin: 0 0 18px; padding: 12px 15px; border-left: 2px solid var(--accent); color: var(--text-secondary); background: var(--surface); font-size: .84rem; }
+.complaint-canonical-note a { color: var(--accent-readable); font-weight: 700; }
+.complaint-verification, .complaint-merge-history { margin-top: 42px; }
+.complaint-verification > .section-heading, .complaint-merge-history > .section-heading { margin: 8px 0 17px; }
+.complaint-verification-panel { padding: clamp(18px, 4vw, 26px); }
+.complaint-verification-panel > p:first-child { margin-top: 0; }
+.verification-progress-row { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+.verification-progress-row h3, .complaint-reopen-history h3 { margin: 0 0 5px; font-family: var(--font-headline); font-size: 1.25rem; font-weight: 500; }
+.verification-progress-row p { margin: 0; color: var(--text-secondary); font-size: .86rem; }
+.simulated-neighbours-label { margin: 17px 0 13px; padding: 10px 12px; color: var(--text-secondary); background: var(--surface-raised); font-size: .78rem; }
+.complaint-verification-panel label { display: block; margin-bottom: 7px; font-size: .82rem; font-weight: 700; }
+.complaint-verification-panel select { width: 100%; min-height: 48px; padding: 0 12px; border: 1px solid var(--border); border-radius: 4px; color: var(--text-primary); background: var(--surface); }
+.verification-vote-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.complaint-action-message, .complaint-action-error { margin: 12px 0 0; color: var(--text-secondary); font-size: .83rem; }
+.complaint-action-error { color: var(--status-open-readable); }
+.complaint-reopened-note { padding: 11px 13px; border-left: 2px solid var(--status-open); color: var(--text-primary); background: color-mix(in srgb, var(--status-open) 8%, var(--surface)); }
+.complaint-reopen-history { margin-top: 22px; }
+.complaint-reopen-history ol, .complaint-merge-history ol { display: grid; gap: 10px; margin: 12px 0 0; padding: 0; list-style: none; }
+.complaint-reopen-history li { display: grid; gap: 5px; padding: 12px 14px; border-left: 1px solid var(--status-open); background: var(--surface); color: var(--text-secondary); font-size: .82rem; }
+.complaint-reopen-history time, .complaint-merge-history-entry time { color: var(--text-muted-readable); font-size: .74rem; }
+.complaint-merge-history-entry { padding: 18px; }
+.complaint-merge-history-entry h3 { margin: 8px 0; font-family: var(--font-headline); font-size: 1.13rem; font-weight: 500; }
+.complaint-merge-history-entry p { margin: 8px 0 0; color: var(--text-secondary); font-size: .84rem; line-height: 1.55; }
 .complaint-timeline { position: relative; display: grid; gap: 14px; margin: 0; padding: 0 0 0 22px; list-style: none; }
 .complaint-timeline::before { position: absolute; top: 13px; bottom: 24px; left: 6px; width: 1px; background: var(--border); content: ""; }
 .complaint-timeline > li { position: relative; min-width: 0; }

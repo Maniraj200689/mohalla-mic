@@ -20,6 +20,7 @@ import {
 } from "@/lib/complaintMerging";
 import { persistComplaintData, replaceComplaintInStoreData } from "@/lib/complaintPersistence";
 import { castNeighbourVote, claimComplaintFixed } from "@/lib/neighbourVerification";
+import { buildWeeklyBrief, type WeeklyBriefData } from "@/lib/weeklyBrief";
 
 const STORAGE_KEY = "mohalla-mic:complaints:v1";
 const CATEGORIES = new Set<ComplaintCategory>(["garbage", "water", "streetlight"]);
@@ -32,6 +33,11 @@ const NEIGHBOURS = new Set<NeighbourId>([
   "neighbour-4",
   "neighbour-5",
 ]);
+
+export type ComplaintStoreWithWeeklyBriefData = ComplaintStore & {
+  /** Full weekly snapshot for brief UI and voice playback. */
+  getWeeklyBriefData(): WeeklyBriefData;
+};
 
 export interface ComplaintStorageAdapter {
   getItem(key: string): string | null;
@@ -196,7 +202,7 @@ function createId(): string {
   return `complaint-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-export function createComplaintStore(adapter?: ComplaintStorageAdapter): ComplaintStore {
+export function createComplaintStore(adapter?: ComplaintStorageAdapter): ComplaintStoreWithWeeklyBriefData {
   const listeners = new Set<() => void>();
   let listeningToStorage = false;
 
@@ -267,7 +273,7 @@ export function createComplaintStore(adapter?: ComplaintStorageAdapter): Complai
     throw new UnsupportedStoreOperationError(operation);
   };
 
-  const store: ComplaintStore = {
+  const store: ComplaintStoreWithWeeklyBriefData = {
     list() {
       const data = read();
       const mergedIds = new Set(Object.keys(data.canonicalIdByMergedId));
@@ -372,7 +378,14 @@ export function createComplaintStore(adapter?: ComplaintStorageAdapter): Complai
     },
 
     getWeeklyBrief(): WeeklyBriefItem[] {
-      return unsupported("Weekly brief generation");
+      return store.getWeeklyBriefData().problems;
+    },
+
+    getWeeklyBriefData() {
+      const data = read();
+      const mergedIds = new Set(Object.keys(data.canonicalIdByMergedId));
+      const canonicalComplaints = data.complaints.filter((complaint) => !mergedIds.has(complaint.id));
+      return buildWeeklyBrief(canonicalComplaints);
     },
 
     resetDemoData() {

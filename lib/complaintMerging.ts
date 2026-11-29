@@ -95,7 +95,7 @@ export function mergeComplaintReport(
     type: "merged",
     occurredAt,
     summary: `Report merged into ${canonical.id}: ${reason}`,
-    details: { incomingComplaintId: incoming.id, reason },
+    details: { incomingComplaintId: incoming.id, reason, reportCount: incoming.neighbourReportCount },
     incomingReport: incomingReport(incoming),
   };
   return {

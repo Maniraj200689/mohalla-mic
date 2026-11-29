@@ -280,11 +280,17 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible {
 .community-brief { max-width: 1080px; margin-inline: auto; }
 .brief-header { max-width: 730px; padding: 22px 0 28px; }
 .brief-header .page-title { margin-top: 12px; }
+.brief-voice-control { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 22px; }
+.brief-voice-control p { margin: 0; color: var(--text-secondary); font-size: .8rem; }
 .brief-stat-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .brief-stat { position: relative; display: grid; min-height: 135px; align-content: space-between; padding: 17px 18px; }
 .brief-stat-icon { color: var(--accent-readable); }
 .brief-stat p { margin: 15px 0 2px; color: var(--text-secondary); font-size: .76rem; }
 .brief-stat strong { font-family: var(--font-headline); font-size: 2rem; font-weight: 500; line-height: 1; }
+.brief-verification { margin-top: 34px; }
+.brief-verification-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.brief-verification-grid .brief-stat { min-height: 118px; }
+.brief-verification-grid .brief-stat strong { font-size: 1.7rem; }
 .brief-reports { margin-top: 50px; }
 .brief-section-header { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
 .brief-section-header .section-heading { margin: 8px 0 0; }
@@ -352,6 +358,9 @@ button.ui-chip { min-width: 48px; min-height: 48px; }
   .bottom-sheet-backdrop[open] { align-items: center; padding: 24px; }
   .bottom-sheet { border-bottom: 1px solid var(--border); border-radius: 24px; }
 }
+@media (max-width: 760px) {
+  .brief-verification-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 @media (max-width: 600px) {
   .app-header { min-height: 68px; padding-inline: 18px; }
   .app-main { width: min(100% - 32px, 1160px); }
@@ -367,6 +376,7 @@ button.ui-chip { min-width: 48px; min-height: 48px; }
   .report-heading .page-title { font-size: clamp(2.5rem, 12vw, 3.5rem); }
   .overview-promise { max-width: 300px; }
   .brief-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .brief-verification-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .brief-stat { min-height: 112px; padding: 14px; }
   .brief-stat strong { font-size: 1.7rem; }
   .brief-section-header { align-items: flex-start; flex-direction: column; gap: 5px; }

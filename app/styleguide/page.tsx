@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowRight, Check, Plus, Sparkles } from "lucide-react";
+import { ArrowRight, Check, Plus } from "lucide-react";
+import { AppShell } from "@/components/layout/app-shell";
 import { LanguageSelector } from "@/components/layout/language-selector";
 import { PreferenceControls } from "@/components/layout/preference-controls";
 import { usePreferences } from "@/components/layout/preferences-provider";
@@ -19,12 +20,8 @@ export default function StyleguidePage() {
   const [category, setCategory] = useState<ComplaintCategory>("garbage");
   const [sheetOpen, setSheetOpen] = useState(false);
   const { theme, largeText } = usePreferences();
-  return <main className="app-main" style={{ paddingTop: 32 }}>
-    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16 }}>
-      <div className="brand"><span className="brand-mark"><Sparkles size={18} aria-hidden="true" /></span><span>Mohalla Mic · Styleguide</span></div>
-      <PreferenceControls />
-    </div>
-    <div className="page-kicker" style={{ marginTop: 48 }}>Foundation · component reference</div>
+  return <AppShell><div className="styleguide-page">
+    <div className="page-kicker">Foundation · component reference</div>
     <h1 className="page-title">A quieter kind<br />of civic tech.</h1>
     <p className="page-lede">Core components and preference states. Current appearance: {theme} theme; large text {largeText ? "on" : "off"}.</p>
 
@@ -75,5 +72,5 @@ export default function StyleguidePage() {
       <h2 id="tokens-heading">Theme and text preferences</h2>
       <Card className="style-panel"><p className="quiet-note">Switch theme or large-text preference from the controls at the top. Both preferences persist locally.</p><PreferenceControls /></Card>
     </section>
-  </main>;
+  </div></AppShell>;
 }

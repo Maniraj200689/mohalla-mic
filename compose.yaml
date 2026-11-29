@@ -1,0 +1,14 @@
+name: mohalla-mic
+
+services:
+  web:
+    build:
+      context: .
+    ports:
+      - "127.0.0.1:3000:3000"
+    init: true
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true

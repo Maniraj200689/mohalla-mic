@@ -69,7 +69,7 @@ describe("CommunityBrief", () => {
     expect([...document.querySelectorAll(".brief-stat p")].some((label) => label.textContent === "Awaiting verification")).toBe(true);
     expect([...document.querySelectorAll(".brief-stat p")].filter((label) => label.textContent === "Verified fixed")).toHaveLength(1);
     expect(screen.getByText("Rounds completed")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Play Voice Summary" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Play weekly summary" })).toBeTruthy();
     const passedCard = [...document.querySelectorAll(".brief-stat")].find((card) => card.querySelector("p")?.textContent === "Passed");
     expect(passedCard?.querySelector("strong")?.textContent).toBe(String(expected.statistics.verificationPassedLast7Days));
   });

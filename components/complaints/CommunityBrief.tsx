@@ -59,7 +59,7 @@ export function CommunityBrief() {
     </header>
 
     {loadError ? <Card as="section" className="brief-empty" role="alert"><h2>Local reports are unavailable</h2><p>Complaint data could not be read from this browser. Your reports are not changed by this view.</p><button type="button" className="ui-button ui-button-secondary" onClick={refresh}>Try again</button></Card> : loading || !brief ? <p className="complaint-message" role="status">Loading the local brief…</p> : <>
-      <WeeklyBriefVoiceSummary summary={brief.voiceSummary} />
+      <WeeklyBriefVoiceSummary brief={brief} />
       <section className="brief-stat-grid" aria-label="Neighbourhood report summary">
         <Card as="article" className="brief-stat"><span className="brief-stat-icon"><UsersRound size={19} aria-hidden="true" /></span><p>Neighbour reports</p><strong>{brief.statistics.totalNeighbourReports.toLocaleString()}</strong></Card>
         <Card as="article" className="brief-stat"><span className="brief-stat-icon"><CircleDashed size={19} aria-hidden="true" /></span><p>Open</p><strong>{brief.statistics.openComplaints.toLocaleString()}</strong></Card>

@@ -164,14 +164,13 @@ export interface ComplaintStore {
  *   passes and sets verified_fixed; otherwise fail, return to open, and
  *   increment reopenCount exactly once.
  * - Completed rounds are permanently locked. Status is not directly mutable.
- * - Persist only to versioned localStorage and initialize deterministic seed
- *   data when stored data is missing or invalid. The seed has 18 fictional
- *   Demo Street, Bengaluru complaints, four mergeable pairs, and two reopen
- *   histories.
+ * - Persist only to versioned localStorage. New users start with an empty
+ *   collection; migrate known bundled fictional demo rows out of existing
+ *   stores without removing confirmed reports.
  * - Person 1 owns frontend, layouts, and reusable UI. Person 2 owns speech
  *   recognition, read-back, typed fallback, category and landmark extraction,
  *   and privacy sanitization. Person 3 owns shared types, persistence, maps,
- *   merging, voting, history, and seed data; Person 3 exclusively owns this
+ *   merging, voting, history, and storage migration; Person 3 exclusively owns this
  *   module and other members import its definitions.
  * - Browser speech recognition is not guaranteed to operate entirely on-device;
  *   disclose this limitation and provide typed fallback.

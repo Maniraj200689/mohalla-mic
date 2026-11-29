@@ -13,6 +13,13 @@ import type {
   WeeklyBriefItem,
   VoteResult,
 } from "@/types/complaint";
+import {
+  distanceBetweenLocationsMetres,
+  findSimilarActiveComplaints,
+  recordComplaintMerge,
+} from "@/lib/complaintMerging";
+import { persistComplaintData, replaceComplaintInStoreData } from "@/lib/complaintPersistence";
+import { castNeighbourVote, claimComplaintFixed } from "@/lib/neighbourVerification";
 
 const STORAGE_KEY = "mohalla-mic:complaints:v1";
 const CATEGORIES = new Set<ComplaintCategory>(["garbage", "water", "streetlight"]);
@@ -207,7 +214,7 @@ export function createComplaintStore(adapter?: ComplaintStorageAdapter): Complai
 
   const write = (data: ComplaintStoreDataV1) => {
     try {
-      getAdapter().setItem(STORAGE_KEY, JSON.stringify(data));
+      persistComplaintData(getAdapter(), STORAGE_KEY, data);
     } catch (error) {
       if (error instanceof ComplaintStorageError) throw error;
       throw new ComplaintStorageError("The complaint could not be saved to browser storage.", { cause: error });
@@ -305,20 +312,57 @@ export function createComplaintStore(adapter?: ComplaintStorageAdapter): Complai
         }],
       };
       const data = read();
+      const mergedIds = new Set(Object.keys(data.canonicalIdByMergedId));
+      const matches = findSimilarActiveComplaints(
+        data.complaints.filter((candidate) => !mergedIds.has(candidate.id)),
+        input,
+      ).sort((left, right) =>
+        distanceBetweenLocationsMetres(left.complaint.location, input.location)
+        - distanceBetweenLocationsMetres(right.complaint.location, input.location));
+      const match = matches[0];
+      if (match) {
+        const updated = recordComplaintMerge(data, match.complaint, complaint, match.reason, now);
+        write(updated);
+        return updated.complaints.find((candidate) => candidate.id === match.complaint.id)!;
+      }
       write({ ...data, complaints: [...data.complaints, complaint] });
       return complaint;
     },
 
-    findDuplicate() {
-      return unsupported("Duplicate detection");
+    findDuplicate(input) {
+      const data = read();
+      const mergedIds = new Set(Object.keys(data.canonicalIdByMergedId));
+      const matches = findSimilarActiveComplaints(
+        data.complaints.filter((candidate) => !mergedIds.has(candidate.id)),
+        input,
+      ).sort((left, right) =>
+        distanceBetweenLocationsMetres(left.complaint.location, input.location)
+        - distanceBetweenLocationsMetres(right.complaint.location, input.location));
+      return matches[0]?.complaint;
     },
 
-    claimFixed() {
-      return unsupported("Claiming a fix");
+    claimFixed(complaintId) {
+      const data = read();
+      const canonicalId = resolveId(data, complaintId);
+      const current = data.complaints.find((complaint) => complaint.id === canonicalId);
+      if (!current) throw new Error(`Complaint ${complaintId} was not found.`);
+      const updated = claimComplaintFixed(current);
+      write(replaceComplaintInStoreData(data, updated));
+      return updated;
     },
 
-    castVote(): VoteResult {
-      return unsupported("Voting");
+    castVote(complaintId, voterId, value): VoteResult {
+      if (!NEIGHBOURS.has(voterId) || (value !== "yes" && value !== "no")) {
+        throw new InvalidComplaintInputError("A valid simulated neighbour and Yes/No vote are required.");
+      }
+      const data = read();
+      const canonicalId = resolveId(data, complaintId);
+      const current = data.complaints.find((complaint) => complaint.id === canonicalId);
+      if (!current) throw new Error(`Complaint ${complaintId} was not found.`);
+      const result = castNeighbourVote(current, voterId, value);
+      if (!result.added) return result;
+      write(replaceComplaintInStoreData(data, result.complaint));
+      return result;
     },
 
     getHistory(id) {
